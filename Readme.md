@@ -6,6 +6,8 @@ LX Music 数据同步服务端。本项目目前用于收藏列表数据同步�
 
 **由于服务本身不提供 HTTPS 协议支持，若将服务部署在公网，请务必使用 Nginx 之类的服务做反向代理（SSL 证书需可信且[证书链完整](https://stackoverflow.com/a/60020493)），实现客户端到服务器之间的 HTTPS 连接。**
 
+本分支在原版基础上增加了网页管理后台，可用于查看同步数据、管理同步账号，详见下文[管理后台](#管理后台)。
+
 
 ## 环境要求
 
@@ -69,6 +71,8 @@ npm run build
 ### 配置 `config.js`
 
 按照文件中的说明配置好本目录下的 `config.js` 文件
+
+`config.js` 里的 `users` 只在服务**第一次启动**时用作初始账号，之后账号以 `data` 目录下的 `users.json` 为准，建议直接在[管理后台](#管理后台)里管理账号。
 
 ### 配置 `ecosystem.config.js` 中的 `env_production`
 
@@ -160,9 +164,49 @@ server {
 
 注意 `$remote_addr` 的转发名字与 `config.js` 中的 `proxy.header` 对应，并同时启用 `proxy.enabled`（或与环境变量的 `PROXY_HEADER` 对应），这用于校验相同 IP 多次使用错误连接码连接时的封禁。
 
+## 管理后台
+
+地址为 `http://<服务地址>/admin`，登录后可以：
+
+- 查看服务信息，以及每个账号的设备（在线状态、最近连接时间）、各歌单的歌曲数（可分页查看歌曲）、快照与同步记录
+- 新增、修改、删除同步账号及其连接密码，移除设备
+- 查看账号连接密码的明文
+
+### 配置管理密码
+
+管理密码不写进 `config.js`，来源有以下两种；两者都未配置时管理后台关闭（`/admin` 返回 404），同步功能不受影响：
+
+1. 在项目目录下新建 `config.local.js`（已被 `.gitignore` 忽略，不会提交到 Git）：
+
+   ```js
+   module.exports = {
+     password: '你的管理密码',
+   }
+   ```
+
+2. 或者设置环境变量 [`ADMIN_PASSWORD`](#可用的环境变量)，优先级高于 `config.local.js`。使用 Docker 时请用这种方式，或者自行挂载 `config.local.js`。
+
+管理密码只在启动时读取，修改后需要重启服务；它不能在后台里修改。
+
+### 账号的存储
+
+同步账号统一保存在 `DATA_PATH` 下的 `users.json`，它是账号的唯一来源：
+
+- 服务第一次启动时（`users.json` 不存在），用 `config.js` 或 `LX_USER_` 环境变量里的用户初始化并写入该文件；之后请在后台里增删改账号，`config.js` 里的 `users` 不再生效
+- 修改账号的连接密码后，已配对的设备不受影响，新设备使用新密码配对
+- 删除账号会立即断开该账号的所有设备，可以选择同时删除它的同步数据
+
+升级或迁移服务时，除了 `data` 目录，还要保留 `config.local.js`。
+
+### 安全相关
+
+- 部署在公网时请使用 HTTPS 反向代理，并设置足够强的管理密码
+- 同一 IP 在 15 分钟内密码错误 10 次会被锁定 15 分钟
+- 通过反向代理访问时，需要配置 `proxy.enabled` 与 `proxy.header`（或环境变量 `PROXY_HEADER`），登录限流才会按访客的真实 IP 计算
+
 ## 升级新版本
 
-若更新日志无特别说明，注意保留**你修改过**的 `config.js`、`ecosystem.config.js` 或 `Dockerfile` 之类的配置文件，以及 `data`、`logs` 目录即可，其他的都可以删除后再将新版本的文件复制进去，以下是更新日志无特别说明的更新流程：
+若更新日志无特别说明，注意保留**你修改过**的 `config.js`、`config.local.js`、`ecosystem.config.js` 或 `Dockerfile` 之类的配置文件，以及 `data`、`logs` 目录即可，其他的都可以删除后再将新版本的文件复制进去，以下是更新日志无特别说明的更新流程：
 
 使用在 GitHub Releases 下载的压缩包运行的服务：
 
@@ -206,6 +250,7 @@ server {
 | `DATA_PATH` | 同步数据保存路径，默认保存在服务目录下的 `data` 文件夹内。 |
 | `MAX_SNAPSHOT_NUM` | 公共最大备份快照数。 |
 | `SERVER_NAME` | 同步服务名称。 |
+| `ADMIN_PASSWORD` | [管理后台](#管理后台)的登录密码，优先级高于 `config.local.js`，未配置时后台关闭。 |
 | `LIST_ADD_MUSIC_LOCATION_TYPE` | 公共添加歌曲到我的列表时的方式，可用值为 `top` 和 `bottom`。 |
 | `LX_USER_` | 以 `LX_USER_` 开头的环境变量将被识别为用户配置，可用的配置语法为：<br />1. `LX_USER_user1='xxx'`；<br />2. `LX_USER_user1='{"password":"xxx"}'`。<br />其中 `LX_USER_` 会被去掉，剩下的 `user1` 为用户名，`xxx` 为用户密码（**连接码**）。<br />配置方式 1 为简写模式，只指定用户名及密码（链接码），其他配置使用公共配置。<br />配置方式 2 为 JSON 字符串格式，配置内容参考 `config.js`，由于该方式在变量名指定了用户名，所以 JSON 里的用户名是可选的。 |
 
