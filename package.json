@@ -3,7 +3,7 @@
   "version": "2.1.2",
   "private": true,
   "scripts": {
-    "build": "rimraf server && tsc --project tsconfig.json && tsc-alias -p tsconfig.json",
+    "build": "rimraf server && tsc --project tsconfig.json && tsc-alias -p tsconfig.json && node scripts/copy-admin-static.js",
     "start": "node ./index.js",
     "dev": "nodemon",
     "prd": "pm2 start ecosystem.config.js --env production",

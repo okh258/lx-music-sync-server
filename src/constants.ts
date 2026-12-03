@@ -59,6 +59,7 @@ export const File = {
   serverInfoJSON: 'serverInfo.json',
   userDir: 'users',
   userDevicesJSON: 'devices.json',
+  usersJSON: 'users.json',
   listDir: 'list',
   listSnapshotDir: 'snapshot',
   listSnapshotInfoJSON: 'snapshotInfo.json',

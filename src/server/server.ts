@@ -6,6 +6,7 @@ import { getAddress, sendStatus, decryptMsg, encryptMsg } from '@/utils/tools'
 import { accessLog, startupLog, syncLog } from '@/utils/log4js'
 import { SYNC_CLOSE_CODE, SYNC_CODE } from '@/constants'
 import { getUserSpace, releaseUserSpace, getUserName, getServerId } from '@/user'
+import { handleAdminRequest } from '@/admin'
 import { createMsg2call } from 'message2call'
 
 
@@ -127,30 +128,40 @@ function onSocketError(err: Error) {
 
 const handleStartServer = async(port = 9527, ip = '127.0.0.1') => await new Promise((resolve, reject) => {
   const httpServer = http.createServer((req, res) => {
-    // console.log(req.url)
-    const endUrl = `/${req.url?.split('/').at(-1) ?? ''}`
-    let code
-    let msg
-    switch (endUrl) {
-      case '/hello':
-        code = 200
-        msg = SYNC_CODE.helloMsg
-        break
-      case '/id':
-        code = 200
-        msg = SYNC_CODE.idPrefix + getServerId()
-        break
-      case '/ah':
-        void authCode(req, res, lx.config.users)
-        break
-      default:
-        code = 401
-        msg = 'Forbidden'
-        break
-    }
-    if (!code) return
-    res.writeHead(code)
-    res.end(msg)
+    void handleAdminRequest(req, res, {
+      getSockets: () => wss?.clients,
+      removeDevice,
+    }).then(handled => {
+      if (handled) return
+      // console.log(req.url)
+      const endUrl = `/${req.url?.split('/').at(-1) ?? ''}`
+      let code
+      let msg
+      switch (endUrl) {
+        case '/hello':
+          code = 200
+          msg = SYNC_CODE.helloMsg
+          break
+        case '/id':
+          code = 200
+          msg = SYNC_CODE.idPrefix + getServerId()
+          break
+        case '/ah':
+          void authCode(req, res, lx.config.users)
+          break
+        default:
+          code = 401
+          msg = 'Forbidden'
+          break
+      }
+      if (!code) return
+      res.writeHead(code)
+      res.end(msg)
+    }).catch(err => {
+      console.error(err)
+      if (!res.headersSent) res.writeHead(500)
+      res.end()
+    })
   })
 
   wss = new WebSocketServer({

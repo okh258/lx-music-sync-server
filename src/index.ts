@@ -181,6 +181,9 @@ const checkUserConfig = (users: LX.Config['users']) => {
 checkAndCreateDir(global.lx.logPath)
 checkAndCreateDir(global.lx.dataPath)
 checkAndCreateDir(global.lx.userPath)
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const { initUserStore } = require('@/user/store')
+initUserStore()
 checkUserConfig(global.lx.config.users)
 
 console.log(`Users:
@@ -194,6 +197,9 @@ for (const user of global.lx.config.users) {
   user.dataPath = dataPath
 }
 initLogger()
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const { initAdmin } = require('@/admin/auth')
+initAdmin()
 
 
 /**

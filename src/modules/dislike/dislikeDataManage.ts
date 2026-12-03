@@ -9,12 +9,13 @@ const filterRulesToString = (rules: string) => {
 export class DislikeDataManage {
   snapshotDataManage: SnapshotDataManage
   dislikeRules = ''
+  ready: Promise<void>
 
   constructor(snapshotDataManage: SnapshotDataManage) {
     this.snapshotDataManage = snapshotDataManage
 
     let dislikeRules: LX.Dislike.DislikeRules | null
-    void this.snapshotDataManage.getSnapshotInfo().then(async(snapshotInfo) => {
+    this.ready = this.snapshotDataManage.getSnapshotInfo().then(async(snapshotInfo) => {
       if (snapshotInfo.latest) dislikeRules = await this.snapshotDataManage.getSnapshot(snapshotInfo.latest)
       if (!dislikeRules) dislikeRules = ''
       this.dislikeRules = dislikeRules

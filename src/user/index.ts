@@ -53,6 +53,8 @@ export const getUserSpace = (userName: string) => {
   return user
 }
 
+export const hasUserSpace = (userName: string) => users.has(userName)
+
 export const releaseUserSpace = (userName: string, force = false) => {
   if (force) {
     clearDelayReleaseTimeout(userName)
