@@ -181,6 +181,8 @@ server {
    ```js
    module.exports = {
      password: '你的管理密码',
+     // 可选：初始同步账号，在数据目录里没有 users.json 时（如容器重启后）用它初始化
+     users: [{ name: 'user1', password: '同步账号的连接密码' }],
    }
    ```
 

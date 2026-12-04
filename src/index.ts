@@ -152,6 +152,25 @@ if (envUsers.length) {
   global.lx.config.users = users
 }
 
+// config.local.js 不提交到 git，可在其 users 里存放初始同步账号，与 config.js / 环境变量里的账号按用户名合并
+{
+  const filePath = path.join(__dirname, '../config.local.js')
+  if (fs.existsSync(filePath)) {
+    let localUsers: LX.User[] = []
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      localUsers = require(filePath).users ?? []
+    } catch (err: any) {
+      console.warn('Read local config error: ' + (err.message as string))
+    }
+    for (const user of localUsers) {
+      if (!global.lx.config.users.some(u => u.name == user.name)) {
+        global.lx.config.users.push({ ...user, dataPath: '' })
+      }
+    }
+  }
+}
+
 const exit = (message: string): never => {
   console.error(message)
   process.exit(0)
