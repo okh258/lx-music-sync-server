@@ -11,9 +11,9 @@ import { getUserSpace, getUserName, setUserName, createClientKeyInfo, deriveDevi
 import { toMD5 } from '@/utils'
 import { isBlocked, recordFailure } from './ipBlock'
 
-// 服务重启后设备记录会丢失。这里用每个账号的密码为该设备重新推导连接密钥，
-// 能解密成功就说明设备属于这个账号，于是把设备记录补回来
-const restoreKeyInfo = (encryptMsg: string, clientId: string, users: LX.Config['users']): { keyInfo: LX.Sync.KeyInfo, userSpace: ReturnType<typeof getUserSpace> } | null => {
+// 服务重启后，或者平台同时运行多个实例时，当前进程里可能没有这台设备的记录。
+// 这里用每个账号的密码为该设备重新推导连接密钥，校验通过就说明设备属于这个账号，于是把设备记录补回来
+const restoreKeyInfo = (encryptMsg: string, clientId: string, users: LX.Config['users'], check: (text: string) => boolean): { keyInfo: LX.Sync.KeyInfo, userSpace: ReturnType<typeof getUserSpace> } | null => {
   if (revokedClientIds.has(clientId)) return null
   for (const userInfo of users) {
     for (const isMobile of [false, true]) {
@@ -21,7 +21,7 @@ const restoreKeyInfo = (encryptMsg: string, clientId: string, users: LX.Config['
       try {
         text = aesDecrypt(encryptMsg, deriveDeviceKey(userInfo.password, clientId, isMobile))
       } catch { continue }
-      if (!text.startsWith(SYNC_CODE.authMsg)) continue
+      if (!check(text)) continue
       const keyInfo = createClientKeyInfo(text.replace(SYNC_CODE.authMsg, '') || 'Unknown', isMobile, userInfo.password, clientId)
       const userSpace = getUserSpace(userInfo.name)
       userSpace.dataManage.saveClientKeyInfo(keyInfo)
@@ -37,7 +37,7 @@ const verifyByKey = (encryptMsg: string, userId: string, users: LX.Config['users
   let userSpace = userName ? getUserSpace(userName) : null
   let keyInfo = userSpace?.dataManage.getClientKeyInfo(userId) ?? null
   if (!userSpace || !keyInfo) {
-    const restored = restoreKeyInfo(encryptMsg, userId, users)
+    const restored = restoreKeyInfo(encryptMsg, userId, users, text => text.startsWith(SYNC_CODE.authMsg))
     if (!restored) return null
     keyInfo = restored.keyInfo
     userSpace = restored.userSpace
@@ -118,13 +118,17 @@ export const authCode = async(req: http.IncomingMessage, res: http.ServerRespons
   res.end(msg)
 }
 
-const verifyConnection = (encryptMsg: string, userId: string) => {
+const verifyConnection = (encryptMsg: string, userId: string, users: LX.Config['users']) => {
   const userName = getUserName(userId)
   // console.log(userName)
-  if (!userName) return false
-  const userSpace = getUserSpace(userName)
-  const keyInfo = userSpace.dataManage.getClientKeyInfo(userId)
-  if (!keyInfo) return false
+  let userSpace = userName ? getUserSpace(userName) : null
+  let keyInfo = userSpace?.dataManage.getClientKeyInfo(userId) ?? null
+  if (!userSpace || !keyInfo) {
+    const restored = restoreKeyInfo(encryptMsg, userId, users, text => text == SYNC_CODE.msgConnect)
+    if (!restored) return false
+    keyInfo = restored.keyInfo
+    userSpace = restored.userSpace
+  }
   let text
   try {
     text = aesDecrypt(encryptMsg, keyInfo.key)
@@ -140,7 +144,7 @@ export const authConnect = async(req: http.IncomingMessage) => {
     const query = querystring.parse((req.url as string).split('?')[1])
     const i = query.i
     const t = query.t
-    if (typeof i == 'string' && typeof t == 'string' && verifyConnection(t, i)) return
+    if (typeof i == 'string' && typeof t == 'string' && verifyConnection(t, i, global.lx.config.users)) return
 
     recordFailure(ip)
   }
