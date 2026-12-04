@@ -7,16 +7,41 @@ import {
   getIP,
 } from '@/utils/tools'
 import querystring from 'node:querystring'
-import { getUserSpace, getUserName, setUserName, createClientKeyInfo } from '@/user'
+import { getUserSpace, getUserName, setUserName, createClientKeyInfo, deriveDeviceKey, revokedClientIds } from '@/user'
 import { toMD5 } from '@/utils'
 import { isBlocked, recordFailure } from './ipBlock'
 
-const verifyByKey = (encryptMsg: string, userId: string) => {
+// 服务重启后设备记录会丢失。这里用每个账号的密码为该设备重新推导连接密钥，
+// 能解密成功就说明设备属于这个账号，于是把设备记录补回来
+const restoreKeyInfo = (encryptMsg: string, clientId: string, users: LX.Config['users']): { keyInfo: LX.Sync.KeyInfo, userSpace: ReturnType<typeof getUserSpace> } | null => {
+  if (revokedClientIds.has(clientId)) return null
+  for (const userInfo of users) {
+    for (const isMobile of [false, true]) {
+      let text
+      try {
+        text = aesDecrypt(encryptMsg, deriveDeviceKey(userInfo.password, clientId, isMobile))
+      } catch { continue }
+      if (!text.startsWith(SYNC_CODE.authMsg)) continue
+      const keyInfo = createClientKeyInfo(text.replace(SYNC_CODE.authMsg, '') || 'Unknown', isMobile, userInfo.password, clientId)
+      const userSpace = getUserSpace(userInfo.name)
+      userSpace.dataManage.saveClientKeyInfo(keyInfo)
+      setUserName(clientId, userInfo.name)
+      return { keyInfo, userSpace }
+    }
+  }
+  return null
+}
+
+const verifyByKey = (encryptMsg: string, userId: string, users: LX.Config['users']) => {
   const userName = getUserName(userId)
-  if (!userName) return null
-  const userSpace = getUserSpace(userName)
-  const keyInfo = userSpace.dataManage.getClientKeyInfo(userId)
-  if (!keyInfo) return null
+  let userSpace = userName ? getUserSpace(userName) : null
+  let keyInfo = userSpace?.dataManage.getClientKeyInfo(userId) ?? null
+  if (!userSpace || !keyInfo) {
+    const restored = restoreKeyInfo(encryptMsg, userId, users)
+    if (!restored) return null
+    keyInfo = restored.keyInfo
+    userSpace = restored.userSpace
+  }
   let text
   try {
     text = aesDecrypt(encryptMsg, keyInfo.key)
@@ -51,7 +76,7 @@ const verifyByCode = (encryptMsg: string, users: LX.Config['users']) => {
       const publicKey = `-----BEGIN PUBLIC KEY-----\n${data[1]}\n-----END PUBLIC KEY-----`
       const deviceName = data[2] || 'Unknown'
       const isMobile = data[3] == 'lx_music_mobile'
-      const keyInfo = createClientKeyInfo(deviceName, isMobile)
+      const keyInfo = createClientKeyInfo(deviceName, isMobile, userInfo.password)
       const userSpace = getUserSpace(userInfo.name)
       userSpace.dataManage.saveClientKeyInfo(keyInfo)
       setUserName(keyInfo.clientId, userInfo.name)
@@ -74,7 +99,7 @@ export const authCode = async(req: http.IncomingMessage, res: http.ServerRespons
     if (typeof req.headers.m == 'string' && req.headers.m) {
       const userId = req.headers.i
       const _msg = typeof userId == 'string' && userId
-        ? verifyByKey(req.headers.m, userId)
+        ? verifyByKey(req.headers.m, userId, users)
         : verifyByCode(req.headers.m, users)
       if (_msg != null) {
         msg = _msg

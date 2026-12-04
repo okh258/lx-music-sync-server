@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { randomBytes } from 'node:crypto'
+import { createHmac, randomBytes } from 'node:crypto'
 import { throttle } from '@/utils/common'
 import { filterFileName, toMD5 } from '@/utils'
 import { File } from '@/constants'
@@ -79,10 +79,18 @@ export const deleteUserName = (clientId: string) => {
   deviceUserMap.delete(clientId)
 }
 
-export const createClientKeyInfo = (deviceName: string, isMobile: boolean): LX.Sync.KeyInfo => {
+export const revokedClientIds = new Set<string>()
+
+// 连接密钥由「账号密码 + 设备 ID」固定推导，而不是随机生成。
+// 这样服务重启、设备记录丢失后，只要账号密码不变，就能重新推导出同一把密钥，设备无需重新配对
+export const deriveDeviceKey = (password: string, clientId: string, isMobile: boolean) => {
+  return createHmac('sha256', password).update(`lx-music-sync-device:${clientId}:${isMobile ? '1' : '0'}`).digest().subarray(0, 16).toString('base64')
+}
+
+export const createClientKeyInfo = (deviceName: string, isMobile: boolean, password: string, clientId = randomBytes(4 * 4).toString('base64')): LX.Sync.KeyInfo => {
   const keyInfo: LX.Sync.KeyInfo = {
-    clientId: randomBytes(4 * 4).toString('base64'),
-    key: randomBytes(16).toString('base64'),
+    clientId,
+    key: deriveDeviceKey(password, clientId, isMobile),
     deviceName,
     isMobile,
     lastConnectDate: 0,
@@ -115,6 +123,8 @@ export class UserDataManage {
   removeClientKeyInfo = async(clientId: string) => {
     // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
     delete this.devicesInfo.clients[clientId]
+    // 移除设备后不再为它自动恢复记录。仅内存保存，服务重启后失效
+    revokedClientIds.add(clientId)
     this.saveDevicesInfoThrottle()
   }
 
