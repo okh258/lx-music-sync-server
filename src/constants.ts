@@ -60,6 +60,7 @@ export const File = {
   userDir: 'users',
   userDevicesJSON: 'devices.json',
   usersJSON: 'users.json',
+  blacklistJSON: 'blacklist.json',
   listDir: 'list',
   listSnapshotDir: 'snapshot',
   listSnapshotInfoJSON: 'snapshotInfo.json',

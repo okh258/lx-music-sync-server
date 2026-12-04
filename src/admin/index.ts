@@ -16,6 +16,8 @@ import {
 import { HttpError, isJsonRequest, isHttps, parseCookies, readJsonBody, sendJson, setSecurityHeaders } from './http'
 import { File, LIST_IDS } from '@/constants'
 import { getIP } from '@/utils/tools'
+import { isIP } from 'node:net'
+import { addToBlacklist, getAutoBlockedIPs, getBlacklist, isBlacklisted, removeFromBlacklist, unblock } from '@/server/ipBlock'
 import { findUser, addUser, updateUser, removeUser, UserValidationError } from '@/user/store'
 import { getUserSpace, hasUserSpace, releaseUserSpace, type UserSpace } from '@/user'
 
@@ -222,6 +224,12 @@ const getUserListSongs = async(name: string, listId: string, page: number, limit
   }
 })
 
+const parseIP = (value: unknown) => {
+  const ip = typeof value == 'string' ? value.trim() : ''
+  if (!isIP(ip)) throw new HttpError(400, 'IP 地址格式不正确')
+  return ip
+}
+
 const handleApi = async(req: http.IncomingMessage, res: http.ServerResponse, ctx: AdminContext, url: URL, token: string | undefined) => {
   const route = `${req.method} ${url.pathname}`
   if (route == 'GET /admin/api/session') return sendJson(res, 200, { enabled: true, loggedIn: getSession(token) })
@@ -232,6 +240,26 @@ const handleApi = async(req: http.IncomingMessage, res: http.ServerResponse, ctx
     return sendJson(res, 200, { ok: true })
   }
   if (!getSession(token)) throw new HttpError(401, '未登录')
+
+  if (route == 'GET /admin/api/ip') {
+    return sendJson(res, 200, { currentIP: getIP(req) ?? '', blacklist: getBlacklist(), autoBlocked: getAutoBlockedIPs() })
+  }
+  if (route == 'POST /admin/api/ip/unblock') {
+    if (!isJsonRequest(req)) throw new HttpError(415, '需要 application/json')
+    unblock(parseIP((await readJsonBody(req)).ip))
+    return sendJson(res, 200, { ok: true })
+  }
+  if (route == 'POST /admin/api/ip/blacklist') {
+    if (!isJsonRequest(req)) throw new HttpError(415, '需要 application/json')
+    const ip = parseIP((await readJsonBody(req)).ip)
+    if (ip == getIP(req)) throw new HttpError(400, '不能把当前 IP 加入黑名单，否则将无法访问管理后台')
+    addToBlacklist(ip)
+    return sendJson(res, 200, { ok: true })
+  }
+  if (route == 'DELETE /admin/api/ip/blacklist') {
+    removeFromBlacklist(parseIP(url.searchParams.get('ip')))
+    return sendJson(res, 200, { ok: true })
+  }
 
   const name = url.searchParams.get('name') ?? ''
   if (route == 'GET /admin/api/overview') return sendJson(res, 200, getOverview(ctx))
@@ -277,6 +305,11 @@ export const handleAdminRequest = async(req: http.IncomingMessage, res: http.Ser
   try {
     if (!isAdminEnabled()) {
       sendJson(res, 404, { message: 'Not Found' })
+      return true
+    }
+    const ip = getIP(req)
+    if (ip && isBlacklisted(ip)) {
+      sendJson(res, 403, { message: '当前 IP 已被加入黑名单' })
       return true
     }
     if (url.pathname.startsWith('/admin/api/')) {

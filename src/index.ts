@@ -203,6 +203,8 @@ checkAndCreateDir(global.lx.userPath)
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { initUserStore } = require('@/user/store')
 initUserStore()
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+require('@/server/ipBlock').initIpBlock()
 checkUserConfig(global.lx.config.users)
 
 console.log(`Users:

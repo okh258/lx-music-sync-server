@@ -7,14 +7,9 @@ import {
   getIP,
 } from '@/utils/tools'
 import querystring from 'node:querystring'
-import store from '@/utils/cache'
 import { getUserSpace, getUserName, setUserName, createClientKeyInfo } from '@/user'
 import { toMD5 } from '@/utils'
-
-const getAvailableIP = (req: http.IncomingMessage) => {
-  let ip = getIP(req)
-  return ip && (store.get<number>(ip) ?? 0) < 10 ? ip : null
-}
+import { isBlocked, recordFailure } from './ipBlock'
 
 const verifyByKey = (encryptMsg: string, userId: string) => {
   const userName = getUserName(userId)
@@ -74,8 +69,8 @@ export const authCode = async(req: http.IncomingMessage, res: http.ServerRespons
   let code = 401
   let msg: string = SYNC_CODE.msgAuthFailed
 
-  let ip = getAvailableIP(req)
-  if (ip) {
+  let ip = getIP(req)
+  if (ip && !isBlocked(ip)) {
     if (typeof req.headers.m == 'string' && req.headers.m) {
       const userId = req.headers.i
       const _msg = typeof userId == 'string' && userId
@@ -87,11 +82,7 @@ export const authCode = async(req: http.IncomingMessage, res: http.ServerRespons
       }
     }
 
-    if (code != 200) {
-      const num = store.get<number>(ip) ?? 0
-      // if (num > 20) return
-      store.set(ip, num + 1)
-    }
+    if (code != 200) recordFailure(ip)
   } else {
     code = 403
     msg = SYNC_CODE.msgBlockedIp
@@ -119,15 +110,14 @@ const verifyConnection = (encryptMsg: string, userId: string) => {
   return text == SYNC_CODE.msgConnect
 }
 export const authConnect = async(req: http.IncomingMessage) => {
-  let ip = getAvailableIP(req)
-  if (ip) {
+  let ip = getIP(req)
+  if (ip && !isBlocked(ip)) {
     const query = querystring.parse((req.url as string).split('?')[1])
     const i = query.i
     const t = query.t
     if (typeof i == 'string' && typeof t == 'string' && verifyConnection(t, i)) return
 
-    const num = store.get<number>(ip) ?? 0
-    store.set(ip, num + 1)
+    recordFailure(ip)
   }
   throw new Error('failed')
 }

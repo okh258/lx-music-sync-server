@@ -33,9 +33,12 @@ export const getIP = (request: http.IncomingMessage) => {
   let ip: string | undefined
   if (global.lx.config['proxy.enabled']) {
     const proxyIp = request.headers[global.lx.config['proxy.header']]
-    if (typeof proxyIp == 'string') ip = proxyIp
+    // 反向代理可能追加多级地址，只取第一项，即客户端的真实 IP
+    if (typeof proxyIp == 'string') ip = proxyIp.split(',')[0].trim()
   }
   ip ||= request.socket.remoteAddress
+  // 去掉 IPv4 地址在 IPv6 下的映射前缀，例如 ::ffff:192.0.2.1
+  if (ip?.startsWith('::ffff:')) ip = ip.substring(7)
 
   return ip
 }

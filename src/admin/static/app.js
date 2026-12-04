@@ -4,8 +4,9 @@
   const app = document.getElementById('app')
   const toastEl = document.getElementById('toast')
   const state = {
-    view: 'login', // login | overview | detail
+    view: 'login', // login | overview | detail | ip
     overview: null,
+    ip: null, // { currentIP, blacklist, autoBlocked }
     detailName: '',
     detail: null,
     showPassword: false,
@@ -157,6 +158,53 @@
 
   const reload = () => state.view == 'detail' ? loadDetail(state.detailName) : loadOverview()
 
+  const loadIp = async() => {
+    state.ip = await api('/admin/api/ip')
+    state.view = 'ip'
+    render()
+  }
+
+  const renderIp = () => {
+    const { currentIP, blacklist, autoBlocked } = state.ip
+    const input = el('input', { type: 'text', placeholder: '如 203.0.113.5' })
+    return renderLayout([
+      el('div', { class: 'card' }, [
+        el('div', { class: 'toolbar' }, [
+          el('h2', { text: `IP 黑名单（${blacklist.length}）` }),
+          button('返回', () => run(loadOverview)),
+        ]),
+        el('p', { text: `你当前的 IP：${currentIP || '未知'}` }),
+        el('p', { text: '黑名单中的 IP 无法连接同步服务，也无法访问管理后台。' }),
+        el('div', { class: 'toolbar' }, [
+          input,
+          button('加入黑名单', () => run(async() => {
+            await api('/admin/api/ip/blacklist', { method: 'POST', body: { ip: input.value } })
+            await loadIp()
+          })),
+        ]),
+        table(['IP', '操作'], blacklist.map(ip => [
+          ip,
+          button('移除', () => run(async() => {
+            await api(`/admin/api/ip/blacklist?ip=${encodeURIComponent(ip)}`, { method: 'DELETE' })
+            await loadIp()
+          })),
+        ])),
+      ]),
+      el('div', { class: 'card' }, [
+        el('h2', { text: `自动封禁（${autoBlocked.length}）` }),
+        el('p', { text: '同一 IP 认证失败 10 次后会被自动封禁，首次失败 2 天后自动解除。' }),
+        table(['IP', '失败次数', '操作'], autoBlocked.map(item => [
+          item.ip,
+          String(item.count),
+          button('解封', () => run(async() => {
+            await api('/admin/api/ip/unblock', { method: 'POST', body: { ip: item.ip } })
+            await loadIp()
+          })),
+        ])),
+      ]),
+    ])
+  }
+
   const settingsDialog = user => {
     const maxSnapshotNum = el('input', { type: 'number', min: '1', value: user.maxSnapshotNum })
     const select = el('select', {}, [
@@ -268,7 +316,10 @@
       el('div', { class: 'card' }, [
         el('div', { class: 'toolbar' }, [
           el('h2', { text: `同步账号（${users.length}）` }),
-          button(state.showPassword ? '隐藏密码' : '显示密码', () => { state.showPassword = !state.showPassword; render() }),
+          el('div', { class: 'row' }, [
+            button('IP 黑名单', () => run(loadIp)),
+            button(state.showPassword ? '隐藏密码' : '显示密码', () => { state.showPassword = !state.showPassword; render() }),
+          ]),
         ]),
         table(['用户名', '密码', '设备', '最近连接', '操作'], rows),
       ]),
@@ -376,6 +427,7 @@
     app.replaceChildren()
     if (state.view == 'login') app.append(renderLogin())
     else if (state.view == 'overview') app.append(renderOverview())
+    else if (state.view == 'ip') app.append(renderIp())
     else app.append(renderDetail())
   }
 
