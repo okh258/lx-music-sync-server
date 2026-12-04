@@ -121,12 +121,15 @@
   const renderLayout = content => el('div', {}, [
     el('header', { class: 'header' }, [
       el('h1', { text: state.overview ? state.overview.server.name : '同步服务管理' }),
-      button('退出登录', () => run(async() => {
-        await api('/admin/api/logout', { method: 'POST', body: {} })
-        state.view = 'login'
-        state.overview = null
-        render()
-      })),
+      el('div', { class: 'row' }, [
+        button('刷新', () => run(refresh)),
+        button('退出登录', () => run(async() => {
+          await api('/admin/api/logout', { method: 'POST', body: {} })
+          state.view = 'login'
+          state.overview = null
+          render()
+        })),
+      ]),
     ]),
     content,
   ])
@@ -157,6 +160,18 @@
   }
 
   const reload = () => state.view == 'detail' ? loadDetail(state.detailName) : loadOverview()
+
+  // 重新读取当前页面的数据，不需要刷新整个浏览器
+  const refresh = async() => {
+    if (state.view == 'ip') return loadIp()
+    if (state.view == 'detail') {
+      const songs = state.songs
+      await loadDetail(state.detailName)
+      if (songs) await loadSongs(songs.listId, songs.listName, songs.page)
+      return
+    }
+    await loadOverview()
+  }
 
   const loadIp = async() => {
     state.ip = await api('/admin/api/ip')

@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
 import { getIP } from '@/utils/tools'
 
 const WINDOW = 15 * 60 * 1000
@@ -30,26 +30,24 @@ export const initAdmin = () => {
 
 export const isAdminEnabled = () => Boolean(adminPassword)
 
-const sessions = new Map<string, number>()
+// 登录凭证 = 过期时间 + 用管理密码算出的签名，不保存在内存里。
+// 平台同时运行多个实例时，每个实例都能认出同一个登录状态
+const sign = (expiresAt: string) => createHmac('sha256', sha256(`lx-music-sync-admin-session:${adminPassword}`)).update(expiresAt).digest('base64url')
 
 export const createSession = () => {
-  const token = randomBytes(32).toString('base64url')
-  sessions.set(token, Date.now() + SESSION_MAX_AGE * 1000)
-  return token
+  const expiresAt = String(Date.now() + SESSION_MAX_AGE * 1000)
+  return `${expiresAt}.${sign(expiresAt)}`
 }
 
 export const getSession = (token: string | undefined) => {
-  if (!token) return false
-  const expiresAt = sessions.get(token)
-  if (expiresAt == null) return false
-  if (expiresAt < Date.now()) {
-    sessions.delete(token)
-    return false
-  }
-  return true
+  if (!token || !adminPassword) return false
+  const dot = token.indexOf('.')
+  const expiresAt = token.substring(0, dot)
+  const signature = token.substring(dot + 1)
+  if (!/^\d+$/.test(expiresAt) || Number(expiresAt) < Date.now()) return false
+  const expected = sign(expiresAt)
+  return signature.length == expected.length && timingSafeEqual(Buffer.from(expected), Buffer.from(signature))
 }
-
-export const destroySession = (token: string) => sessions.delete(token)
 
 const loginAttempts = new Map<string, { count: number, firstAt: number, lockedUntil: number }>()
 

@@ -6,7 +6,6 @@ import {
   SESSION_MAX_AGE,
   clearLoginFailures,
   createSession,
-  destroySession,
   getSession,
   isAdminEnabled,
   isLoginLocked,
@@ -235,7 +234,7 @@ const handleApi = async(req: http.IncomingMessage, res: http.ServerResponse, ctx
   if (route == 'GET /admin/api/session') return sendJson(res, 200, { enabled: true, loggedIn: getSession(token) })
   if (route == 'POST /admin/api/login') return handleLogin(req, res)
   if (route == 'POST /admin/api/logout') {
-    if (token) destroySession(token)
+    // 登录凭证不保存在服务端，退出时只需让浏览器清除它
     res.setHeader('Set-Cookie', `${COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`)
     return sendJson(res, 200, { ok: true })
   }
